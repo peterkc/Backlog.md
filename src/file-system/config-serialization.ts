@@ -45,6 +45,7 @@ export function serializeConfig(config: BacklogConfig, original: string | undefi
 		check_active_branches: config.checkActiveBranches,
 		active_branch_days: config.activeBranchDays,
 		onStatusChange: config.onStatusChange || undefined,
+		beforeTaskSave: config.beforeTaskSave || undefined,
 		task_prefix: config.prefixes?.task || undefined,
 		backlog_directory: config.backlogDirectory || undefined,
 	};

@@ -1,5 +1,6 @@
 import blessed, { scrollabletext, textarea } from "neo-neo-bblessed";
 import type { Core } from "../../core/backlog.ts";
+import { TaskSaveRefused } from "../../core/before-task-save.ts";
 import type { Task } from "../../types/index.ts";
 import { getTuiTheme, tuiFg } from "../theme.ts";
 import type { ScreenInterface, TextareaInterface } from "../tui.ts";
@@ -137,10 +138,23 @@ export async function editTaskQuestions(screen: ScreenInterface, core: Core, tas
 		return decision === null ? null : openQuestionDecision(screen, core, task, question, { title, decision });
 	}
 
-	const body = question
-		? await promptForText(screen, `Answer ${task.id} Q${question.index}`, { question: question.body })
-		: await promptForText(screen, `Ask a question on ${task.id}`);
-	if (body === null) return null;
-	const update = question ? { answerQuestion: { index: question.index, body } } : { askQuestion: { body } };
-	return core.updateTaskFromInput(task.id, update);
+	let text = "";
+	let refusal: string | undefined;
+	while (true) {
+		const body = question
+			? await promptForText(screen, `Answer ${task.id} Q${question.index}`, {
+					initial: text,
+					question: refusal ? `${refusal}\n\n${question.body}` : question.body,
+				})
+			: await promptForText(screen, `Ask a question on ${task.id}`, { initial: text, question: refusal });
+		if (body === null) return null;
+		const update = question ? { answerQuestion: { index: question.index, body } } : { askQuestion: { body } };
+		try {
+			return await core.updateTaskFromInput(task.id, update);
+		} catch (error) {
+			if (!(error instanceof TaskSaveRefused)) throw error;
+			// A refused save must not lose what was typed, so ask again with the text filled in.
+			[text, refusal] = [body, error.message];
+		}
+	}
 }

@@ -139,6 +139,7 @@ import { isTerminalStatus } from "../utils/terminal-status.ts";
 import { formatUtcTimestamp, normalizeStoredTimestamp, parseStoredUtcDate } from "../utils/utc-timestamp.ts";
 import { moveWithoutReplacing } from "./archived-task-move.ts";
 import { writeAssetToDirectory } from "./assets.ts";
+import { checkTaskSave, checkTaskSavesTogether, skipTaskSaveCheck } from "./before-task-save.ts";
 import { ContentReader, type Library, libraryFolders } from "./content-reader.ts";
 import { ContentStore, type TaskCorpusSnapshot } from "./content-store.ts";
 import { existingAdoptions, planDocumentAdoption } from "./document-adoption.ts";
@@ -1796,8 +1797,11 @@ export class Core {
 			}
 		};
 		// One notification for the whole cleanup, as the bulk writer does for a batch of edits.
-		if (this.contentStore) await this.contentStore.batchTaskUpdates(writeAll);
-		else await writeAll();
+		// Link cleanup changes only dependencies and references, so `beforeTaskSave` does not run for it.
+		await skipTaskSaveCheck(async () => {
+			if (this.contentStore) await this.contentStore.batchTaskUpdates(writeAll);
+			else await writeAll();
+		});
 		// Edits refuse an archived decision, but it must not keep a link to a deleted one either, so a
 		// decision is written in place in either folder, in the form the decision save writes.
 		for (const decision of cleanup.decisions) {
@@ -3775,8 +3779,11 @@ export class Core {
 						if (commit) paths.push(...(await this.stageTaskEdit(filePath, edit.original.filePath)));
 					}
 				};
-				if (this.contentStore) await this.contentStore.batchTaskUpdates(write);
-				else await write();
+				const saves = edits.map((edit) => () => this.saveLockedTask(structuredClone(edit.fresh), false, edit, bases));
+				await checkTaskSavesTogether(this.fs, saves, async () => {
+					if (this.contentStore) await this.contentStore.batchTaskUpdates(write);
+					else await write();
+				});
 				if (paths.length) await this.git.commitFiles(commitMessage, paths);
 			}),
 		);
@@ -5290,7 +5297,8 @@ export class Core {
 				}
 				const saveQuestion = async (updated: TaskQuestion) => {
 					const next = { ...task, questions: task.questions?.map((q) => (q.index === index ? updated : q)) };
-					const path = await this.saveLockedTask(next, false, { original: task });
+					// Only the link to the decision changes. The questions and answers stay as they are.
+					const path = await skipTaskSaveCheck(() => this.saveLockedTask(next, false, { original: task }));
 					Object.assign(task, next);
 					return path;
 				};
@@ -6110,6 +6118,7 @@ export class Core {
 				const stamped = upsertTaskUpdatedDate(after, formatUtcTimestamp());
 				saved = await this.fs.withDraftLock({ filePath, canonicalId: draft.canonicalId }, async () => {
 					await verifyCheckout();
+					await checkTaskSave(this.fs, before, stamped);
 					await this.fs.writeRecordIfUnchanged(filePath, before, stamped, draft.canonicalId);
 					return { ...draft.task, ...parseTask(stamped), filePath };
 				});
@@ -6156,6 +6165,7 @@ export class Core {
 								);
 								const updated = { ...normalizeTaskIdentity(parseTask(stamped)), filePath };
 								await verifyCheckout();
+								await checkTaskSave(this.fs, before, stamped);
 								await this.fs.writeRecordIfUnchanged(filePath, before, stamped, next.id);
 								return this.publishSavedTask(updated, snapshot.identityIndex);
 							}),

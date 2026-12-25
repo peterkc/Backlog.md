@@ -6,6 +6,7 @@ import {
 	generateMilestoneGroupedBoard,
 } from "../board.ts";
 import { type Core, createRuntimeCore } from "../core/backlog.ts";
+import { TaskSaveRefused } from "../core/before-task-save.ts";
 import { needsCompletionOverride, TaskCompletionConflict } from "../core/task-completion.ts";
 import { loadTaskDetail } from "../core/task-detail.ts";
 import type { LabelMatchMode, Milestone, Task, TaskCreateInput } from "../types/index.ts";
@@ -1590,7 +1591,8 @@ export async function renderBoardTui(
 				}
 			} catch (error) {
 				// On error, cancel the move and restore original positions
-				if (error instanceof TaskCompletionConflict) showTransientFooter(blessed.helpers.escape(error.message));
+				if (error instanceof TaskCompletionConflict || error instanceof TaskSaveRefused)
+					showTransientFooter(blessed.helpers.escape(error.message));
 				else if (process.env.DEBUG) console.error("Move failed:", error);
 				moveOp = null;
 				renderView();
@@ -1670,7 +1672,8 @@ export async function renderBoardTui(
 				renderView();
 			} catch (error) {
 				// On error, cancel the move and restore original position
-				if (error instanceof TaskCompletionConflict) showTransientFooter(blessed.helpers.escape(error.message));
+				if (error instanceof TaskCompletionConflict || error instanceof TaskSaveRefused)
+					showTransientFooter(blessed.helpers.escape(error.message));
 				else if (process.env.DEBUG) console.error("Move failed:", error);
 				moveOp = null;
 				renderView();

@@ -4,6 +4,7 @@ import { normalizeDueDate } from "../utils/due-date.ts";
 import { formatVacatedIdCleanupMessage, type VacatedIdCleanupReport } from "../utils/task-links.ts";
 import { formatUtcDateForDisplay } from "../utils/utc-date-display.ts";
 import type { Core } from "./backlog.ts";
+import { skipTaskSaveCheck } from "./before-task-save.ts";
 import {
 	buildTaskMatchKeysForMilestone,
 	findActiveMilestoneByAlias,
@@ -153,7 +154,7 @@ export class MilestoneHandlers {
 		const failedTaskIds: string[] = [];
 		for (const [taskId, milestone] of previousMilestones.entries()) {
 			try {
-				await this.core.editTask(taskId, { milestone: milestone ?? null }, false);
+				await skipTaskSaveCheck(() => this.core.editTask(taskId, { milestone: milestone ?? null }, false));
 			} catch {
 				failedTaskIds.push(taskId);
 			}
@@ -175,7 +176,10 @@ export class MilestoneHandlers {
 
 		for (const task of matches) {
 			previousMilestones.set(task.id, task.milestone);
-			const updatedTask = await this.core.editTask(task.id, { milestone: nextMilestone }, false);
+			// Only the milestone changes, which `beforeTaskSave` does not receive.
+			const updatedTask = await skipTaskSaveCheck(() =>
+				this.core.editTask(task.id, { milestone: nextMilestone }, false),
+			);
 			const taskFilePath = updatedTask.filePath ?? task.filePath;
 			if (taskFilePath) {
 				updatedTaskFilePaths.add(taskFilePath);

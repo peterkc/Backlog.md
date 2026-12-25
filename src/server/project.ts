@@ -7,6 +7,7 @@ import {
 	RecordRefusedError,
 	type TaskEditResult,
 } from "../core/backlog.ts";
+import { TaskSaveRefused } from "../core/before-task-save.ts";
 import { applyBrowserConfigUpdates } from "../core/config-schema.ts";
 import type { ContentStore } from "../core/content-store.ts";
 import { readTaskReferences } from "../core/groma-references.ts";
@@ -872,6 +873,7 @@ export class BrowserProject {
 			return Response.json({ success: true, ...report });
 		} catch (error) {
 			if (error instanceof TaskCompletionConflict) return completionConflict(error);
+			if (error instanceof TaskSaveRefused) return Response.json({ error: error.message }, { status: 409 });
 			console.error("Error promoting draft:", error);
 			if (isCreateLockError(error) || isAmbiguousIdError(error) || isTaskLockError(error)) {
 				return Response.json({ error: error.message }, { status: 409 });
@@ -1114,6 +1116,8 @@ export class BrowserProject {
 		} catch (error) {
 			if (error instanceof TaskCompletionConflict) return completionConflict(error);
 			const message = error instanceof Error ? error.message : "Failed to reorder task";
+			// Not a server error: the page would retry one, and run the check again.
+			if (error instanceof TaskSaveRefused) return Response.json({ error: message }, { status: 409 });
 			if (isAmbiguousTaskIdError(error)) {
 				return Response.json({ error: message }, { status: 409 });
 			}
@@ -1163,6 +1167,7 @@ export class BrowserProject {
 		} catch (error) {
 			if (error instanceof TaskCompletionConflict) return completionConflict(error);
 			const message = error instanceof Error ? error.message : "Failed to move tasks";
+			if (error instanceof TaskSaveRefused) return Response.json({ error: message }, { status: 409 });
 			const isValidationError = message.includes("required");
 			if (!isValidationError) {
 				console.error("Error moving tasks:", error);

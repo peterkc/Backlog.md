@@ -100,6 +100,7 @@ export const CONFIG_SCHEMA: Record<string, ConfigKeyDescriptor> = {
 	checkActiveBranches: { tier: "cli-only", cliReadable: true, cliMutable: true, browserMutable: false },
 	activeBranchDays: { tier: "cli-only", cliReadable: true, cliMutable: true, browserMutable: false },
 	onStatusChange: { tier: "cli-only", cliReadable: false, cliMutable: false, browserMutable: false },
+	beforeTaskSave: { tier: "cli-only", cliReadable: false, cliMutable: false, browserMutable: false },
 	browserHostname: { tier: "cli-only", cliReadable: false, cliMutable: false, browserMutable: false },
 	statuses: { tier: "managed", cliReadable: true, cliMutable: false, browserMutable: false },
 	decisionStatuses: { tier: "managed", cliReadable: true, cliMutable: false, browserMutable: false },
