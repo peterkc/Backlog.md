@@ -6,6 +6,7 @@ import { findLinkedProject, findTreePathOwner } from "../utils/milestone-project
 import { formatVacatedIdCleanupMessage, type VacatedIdCleanupReport } from "../utils/task-links.ts";
 import { formatUtcDateForDisplay } from "../utils/utc-date-display.ts";
 import { Core } from "./backlog.ts";
+import { skipTaskSaveCheck } from "./before-task-save.ts";
 import {
 	buildTaskMatchKeysForMilestone,
 	findActiveMilestoneByAlias,
@@ -288,7 +289,7 @@ export class MilestoneHandlers {
 			try {
 				const task = await this.core.filesystem.loadTask(taskId);
 				if (!task) throw new Error(`Task not found: ${taskId}`);
-				await this.core.updateTask({ ...task, milestone }, false);
+				await skipTaskSaveCheck(() => this.core.updateTask({ ...task, milestone }, false));
 			} catch {
 				failedTaskIds.push(taskId);
 			}
@@ -310,7 +311,10 @@ export class MilestoneHandlers {
 
 		for (const task of matches) {
 			previousMilestones.set(task.id, task.milestone);
-			const updatedTask = await this.core.editTask(task.id, { milestone: nextMilestone }, false);
+			// Only the milestone changes, which `beforeTaskSave` does not receive.
+			const updatedTask = await skipTaskSaveCheck(() =>
+				this.core.editTask(task.id, { milestone: nextMilestone }, false),
+			);
 			const taskFilePath = updatedTask.filePath ?? task.filePath;
 			if (taskFilePath) {
 				updatedTaskFilePaths.add(taskFilePath);

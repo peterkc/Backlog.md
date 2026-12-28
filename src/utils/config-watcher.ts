@@ -41,6 +41,7 @@ const RECOGNIZED_CONFIG_KEYS = new Set([
 	"default_editor",
 	...BOOLEAN_CONFIG_KEYS,
 	"onStatusChange",
+	"beforeTaskSave",
 	"on_status_change",
 	"task_prefix",
 	"backlog_directory",

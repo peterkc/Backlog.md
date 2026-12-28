@@ -2847,6 +2847,13 @@ async function performEdit(target: EditCommandTarget, requestedIds: string[] | u
 		return;
 	}
 
+	// A batch saves task by task, so a refusal halfway would leave the earlier tasks changed.
+	if (taskIds.length > 1 && (await core.filesystem.loadConfig())?.beforeTaskSave) {
+		console.error("This project checks every save (beforeTaskSave). Edit one task at a time.");
+		process.exitCode = 1;
+		return;
+	}
+
 	let canonicalStatus: string | undefined;
 	if (options.status) {
 		const validStatuses = await target.statuses(core);

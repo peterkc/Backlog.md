@@ -6,6 +6,7 @@ import lockfile from "proper-lockfile";
 import { isMap, isScalar, parseDocument as parseYamlDocument } from "yaml";
 import { DEFAULT_DIRECTORIES, DEFAULT_FILES, DEFAULT_STATUSES } from "../constants/index.ts";
 import { moveWithoutReplacing } from "../core/archived-task-move.ts";
+import { checkTaskSave } from "../core/before-task-save.ts";
 import { findMilestoneRestoreConflict } from "../core/milestone-lifecycle.ts";
 import { attachMutationState } from "../core/mutation-state.ts";
 import {
@@ -1183,6 +1184,7 @@ export class FileSystem {
 		const content = serializeTask(normalizedTask, originalContent);
 		const titleChanged = existingTask && existingTask.title !== task.title;
 		const filepath = loadedFromPath && !titleChanged ? loadedFromPath : namedPath;
+		await checkTaskSave(this, originalContent, content, sourceContent === undefined ? loadedFromPath : undefined);
 		// An explicit path on a new task still needs an exclusive create.
 		await this.writeRecordFile(filepath, content, originalContent === undefined ? undefined : loadedFromPath);
 		if (loadedFromPath) task.filePath = filepath;
@@ -1652,6 +1654,7 @@ export class FileSystem {
 		// Normalize the draft ID to uppercase before serialization
 		const content = serializeTask({ ...task, id: draftId }, originalContent);
 
+		await checkTaskSave(this, originalContent, content, sourceContent === undefined ? loadedFromPath : undefined);
 		await this.writeRecordFile(filepath, content, loadedFromPath);
 		task.fileRevision = getRevision(content);
 		return filepath;
@@ -3270,6 +3273,17 @@ ${description || `Milestone: ${title}`}`,
 		config.checkActiveBranches = readBoolean("check_active_branches");
 		config.activeBranchDays = readNumber("active_branch_days");
 		config.onStatusChange = readString("onStatusChange");
+		const beforeTaskSave = parsedMap.get("beforeTaskSave");
+		if (parsedMap.has("beforeTaskSave") && (typeof beforeTaskSave !== "string" || !beforeTaskSave.trim())) {
+			// Reading a list or an empty value as "not set" would switch the check off without a word.
+			throw configValueError(
+				this.resolvedConfigPath,
+				"beforeTaskSave",
+				"expected a command",
+				"Use one quoted command, or remove the line to switch the check off.",
+			);
+		}
+		config.beforeTaskSave = readString("beforeTaskSave");
 		const taskPrefix = readString("task_prefix");
 		if (taskPrefix !== undefined) {
 			config.prefixes = { task: taskPrefix };
@@ -3305,6 +3319,7 @@ ${description || `Milestone: ${title}`}`,
 			checkActiveBranches: config.checkActiveBranches,
 			activeBranchDays: config.activeBranchDays,
 			onStatusChange: config.onStatusChange,
+			beforeTaskSave: config.beforeTaskSave,
 			prefixes: config.prefixes,
 			backlogDirectory: config.backlogDirectory,
 		};

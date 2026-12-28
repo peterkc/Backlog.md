@@ -7,6 +7,7 @@ import {
 	RecordRefusedError,
 	type TaskEditResult,
 } from "../core/backlog.ts";
+import { TaskSaveRefused } from "../core/before-task-save.ts";
 import { applyBrowserConfigUpdates } from "../core/config-schema.ts";
 import type { ContentStore } from "../core/content-store.ts";
 import { readTaskReferences } from "../core/groma-references.ts";
@@ -912,6 +913,7 @@ export class BrowserProject {
 			return Response.json({ success: true, ...report });
 		} catch (error) {
 			if (error instanceof TaskCompletionConflict) return completionConflict(error);
+			if (error instanceof TaskSaveRefused) return Response.json({ error: error.message }, { status: 409 });
 			console.error("Error promoting draft:", error);
 			if (isCreateLockError(error) || isAmbiguousIdError(error) || isTaskLockError(error)) {
 				return Response.json({ error: error.message }, { status: 409 });
