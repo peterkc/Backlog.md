@@ -87,7 +87,7 @@ import {
 } from "../utils/task-path.ts";
 import { sortByTaskId } from "../utils/task-sorting.ts";
 import { normalizeStoredTimestamp } from "../utils/utc-timestamp.ts";
-import { serializeConfig } from "./config-serialization.ts";
+import { isBlankConfig, serializeConfig } from "./config-serialization.ts";
 import { replaceRecordFile } from "./replace-record.ts";
 import {
 	type GitCheckout,
@@ -3126,7 +3126,6 @@ ${description || `Milestone: ${title}`}`,
 			if (required) {
 				// `exists()` also says no when a folder cannot be read, so only ENOENT counts as missing.
 				content = await readFile(configPath, "utf8");
-				if (!content.trim()) throw new Error("the file is empty");
 			} else {
 				// Check if file exists first to avoid hanging on Windows
 				const file = Bun.file(configPath);
@@ -3145,7 +3144,7 @@ ${description || `Milestone: ${title}`}`,
 
 		// A value Backlog cannot read is reported, not swallowed: callers must not silently
 		// fall back to defaults while the config file says something else.
-		const config = this.parseConfig(content);
+		const config = this.parseConfig(content, "workspace", { refuseEmpty: required });
 		if (this.pinnedBacklogDirectory !== undefined && this.configSource === "root") {
 			const resolution = resolveBacklogDirectoryFromRootConfig(this.projectRoot, config.backlogDirectory);
 			this.assertBacklogDirectoryBinding(resolution.backlogPath ?? join(this.projectRoot, DEFAULT_DIRECTORIES.BACKLOG));
@@ -3209,7 +3208,11 @@ ${description || `Milestone: ${title}`}`,
 		}
 	}
 
-	parseConfig(source: string, projectsFormat: "workspace" | "1.x" = "workspace"): BacklogConfig {
+	parseConfig(
+		source: string,
+		projectsFormat: "workspace" | "1.x" = "workspace",
+		{ refuseEmpty = false } = {},
+	): BacklogConfig {
 		const content = source.replace(/^\uFEFF/, "");
 		const document = parseYamlDocument(content, { uniqueKeys: false });
 		const [firstError] = document.errors;
@@ -3219,6 +3222,9 @@ ${description || `Milestone: ${title}`}`,
 				throw configSyntaxError(this.resolvedConfigPath, offendingKey, firstError);
 			}
 			throw configDocumentSyntaxError(this.resolvedConfigPath, firstError);
+		}
+		if (refuseEmpty && isBlankConfig(document)) {
+			throw new Error(`Backlog cannot read ${this.resolvedConfigPath}: the file is empty`);
 		}
 		if (
 			document.contents !== null &&

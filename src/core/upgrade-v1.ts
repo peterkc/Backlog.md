@@ -268,13 +268,14 @@ export async function upgradeV1Project(root: string, mode: UpgradeMode = "startu
 	const fs = new FileSystem(root);
 	const { configPath, backlogPath } = fs.resolveBacklogDirectoryInfo();
 	if (!configPath || !backlogPath || !existsSync(backlogPath)) return;
-	const initial = fs.parseConfig(await readFile(configPath, "utf8"), "1.x");
+	// An empty file stops the upgrade before the first record changes, because it cannot take the version.
+	const initial = fs.parseConfig(await readFile(configPath, "utf8"), "1.x", { refuseEmpty: true });
 	if (isProjectDataCurrent(initial)) return;
 
 	return fs.withCreateLock(async () => {
 		// Another command may have completed the upgrade while this one waited.
 		const source = await readFile(configPath, "utf8");
-		if (isProjectDataCurrent(fs.parseConfig(source, "1.x"))) return;
+		if (isProjectDataCurrent(fs.parseConfig(source, "1.x", { refuseEmpty: true }))) return;
 
 		let configText = source;
 		let records = 0;

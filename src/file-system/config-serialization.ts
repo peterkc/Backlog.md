@@ -53,11 +53,18 @@ export function serializeConfig(config: BacklogConfig, original: string | undefi
 	return patchConfigValues(original, path, values);
 }
 
+/** Empty, or only comments. Such a file was probably cut off, so it does not show that a project has no settings. */
+export function isBlankConfig({ contents }: Document): boolean {
+	return !contents || (isScalar(contents) && contents.value === null);
+}
+
 /** A project upgrade changes only its own keys and must not fill in unrelated defaults. */
 export function patchConfigValues(original: string | undefined, path: string, values: Record<string, unknown>): string {
 	try {
 		const document: Document = parseDocument(original ?? "", { uniqueKeys: false });
 		if (document.errors.length) throw document.errors[0];
+		// Filling an empty file would turn off a `beforeTaskSave` that was in it.
+		if (original !== undefined && isBlankConfig(document)) throw new Error("the file is empty");
 		if (!document.contents) document.contents = document.createNode({});
 		if (!isMap(document.contents)) throw new Error("Expected a YAML mapping of settings.");
 		const mapping = document.contents;

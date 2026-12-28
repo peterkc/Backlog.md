@@ -419,8 +419,10 @@ describe("beforeTaskSave", () => {
 		await chmod(path, 0o000);
 		await expectBothRefuse(`cannot read ${path}`);
 		await rm(path, { force: true });
-		await Bun.write(path, "\n");
-		await expectBothRefuse("the file is empty");
+		for (const blank of ["", "\n", "# only a note\n", "---\n"]) {
+			await Bun.write(path, blank);
+			await expectBothRefuse("the file is empty");
+		}
 		await rm(path);
 
 		const locked = join(dir, "locked");
@@ -458,6 +460,45 @@ describe("beforeTaskSave", () => {
 			core.filesystem.invalidateConfigCache();
 			await expectConfigRefusal(core, "the file is missing");
 		}
+	});
+
+	it("does not fill in an empty config file, which would turn the check off", async () => {
+		await createTasks(1);
+		const path = await configPath();
+		const settings = await new Core(dir).filesystem.loadConfig();
+		// A 1.x field, which the upgrade at the start of a command would convert.
+		const task = join(dir, "backlog", "tasks", "task-1 - Task-number-1.md");
+		await Bun.write(task, (await readFile(task, "utf8")).replace("---\n", "---\nproject: web\n"));
+		await withServer(async (api) => {
+			for (const blank of ["", "# only a note\n"]) {
+				await Bun.write(path, blank);
+				const before = await snapshot();
+				const edited = await output(["task", "edit", "1", "-t", "Unchecked"]);
+				expect(edited).toMatchObject({ code: 1, text: expect.stringContaining("the file is empty") });
+				expect((await api("/api/config", "PUT", { ...settings, maxColumnWidth: 90 })).ok).toBe(false);
+				expect(await readFile(path, "utf8")).toBe(blank);
+				expect(await snapshot()).toEqual(before);
+			}
+		});
+	});
+
+	it("saves without a check in a project that never had a config file, or has an empty mapping", async () => {
+		await createTasks(1);
+		const path = await configPath();
+		await rm(path);
+		await new Core(dir).updateTaskFromInput("TASK-1", { title: "No file" }, false);
+		await Bun.write(path, "{}\n");
+		await new Core(dir).updateTaskFromInput("TASK-1", { title: "No settings" }, false);
+		expect((await new Core(dir).filesystem.loadTask("TASK-1"))?.title).toBe("No settings");
+	});
+
+	it("refuses when the setting becomes invalid in a running program", async () => {
+		await createTasks(1);
+		const core = new Core(dir);
+		await core.filesystem.loadConfig();
+		const path = await configPath();
+		await Bun.write(path, (await readFile(path, "utf8")).replace(/^beforeTaskSave:.*$/m, "beforeTaskSave: [1]"));
+		await expectConfigRefusal(core, "expected a command");
 	});
 
 	it("shows the page why a draft was not promoted when the config is empty", async () => {
