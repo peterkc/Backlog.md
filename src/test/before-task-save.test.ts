@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { appendFile, chmod, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readdir, readFile, rm, symlink } from "node:fs/promises";
 import net from "node:net";
 import { join } from "node:path";
 import { $ } from "bun";
 import { Core } from "../core/backlog.ts";
+import { TaskSaveRefused } from "../core/before-task-save.ts";
 import { BacklogServer } from "../server/index.ts";
 import { getTestCliPath } from "./test-cli.ts";
 import { createUniqueTestDir, initializeTestProject, safeCleanup } from "./test-utils.ts";
@@ -105,6 +106,30 @@ async function setup(autoCommit = true) {
 	await Bun.write(join(dir, "check.sh"), CHECK);
 	await appendFile(join(dir, ".gitignore"), "checks.log\nenv.log\nrefuse\n");
 	await $`git add -A && git commit -qm start`.cwd(dir).quiet();
+}
+
+type Api = (path: string, method: string, body?: unknown) => Promise<Response>;
+
+async function withServer(use: (api: Api) => Promise<void>) {
+	const port = await new Promise<number>((resolve) => {
+		const probe = net.createServer().listen(0, "127.0.0.1", () => {
+			const { port } = probe.address() as net.AddressInfo;
+			probe.close(() => resolve(port));
+		});
+	});
+	const server = new BacklogServer(dir);
+	await server.start(port, false);
+	try {
+		await use((path, method, body) =>
+			fetch(`http://127.0.0.1:${port}${path}`, {
+				method,
+				headers: { "Content-Type": "application/json" },
+				body: body === undefined ? undefined : JSON.stringify(body),
+			}),
+		);
+	} finally {
+		await server.stop();
+	}
 }
 
 async function createTasks(count: number) {
@@ -305,21 +330,7 @@ describe("beforeTaskSave", () => {
 		await createTasks(1);
 		await ok("task", "ask", "1", "Which one?");
 		await ok("draft", "create", "Sketch");
-		const port = await new Promise<number>((resolve) => {
-			const probe = net.createServer().listen(0, "127.0.0.1", () => {
-				const { port } = probe.address() as net.AddressInfo;
-				probe.close(() => resolve(port));
-			});
-		});
-		const server = new BacklogServer(dir);
-		await server.start(port, false);
-		try {
-			const api = (path: string, method: string, body?: unknown) =>
-				fetch(`http://127.0.0.1:${port}${path}`, {
-					method,
-					headers: { "Content-Type": "application/json" },
-					body: body === undefined ? undefined : JSON.stringify(body),
-				});
+		await withServer(async (api) => {
 			const config = (await (await api("/api/config", "GET")).json()) as Record<string, unknown>;
 			const saved = await api("/api/config", "PUT", { ...config, beforeTaskSave: "true" });
 			expect(saved.status).toBe(200);
@@ -342,9 +353,7 @@ describe("beforeTaskSave", () => {
 
 			await allow();
 			expect((await api("/api/tasks/TASK-1", "PUT", answer)).status).toBe(200);
-		} finally {
-			await server.stop();
-		}
+		});
 	});
 
 	it("keeps the setting when the config is saved", async () => {
@@ -366,6 +375,12 @@ describe("beforeTaskSave", () => {
 				beforeTaskSave: "sh ./check.sh",
 				maxColumnWidth: 90,
 			});
+			// The program now knows the newer check, also when it has to write the file again.
+			const cached = await filesystem.loadConfig();
+			expect(cached?.beforeTaskSave).toBe("sh ./check.sh");
+			await rm(path);
+			await filesystem.saveConfig({ ...config, ...cached });
+			expect((await new Core(dir).filesystem.loadConfig())?.beforeTaskSave).toBe("sh ./check.sh");
 		}
 	});
 
@@ -378,24 +393,83 @@ describe("beforeTaskSave", () => {
 		expect((await new Core(dir).filesystem.loadConfig())?.beforeTaskSave).toBe("sh ./check.sh");
 	});
 
-	it("refuses when the config file cannot be read, or is gone in a running program", async () => {
+	/** The refusal must be the kind that every screen shows, and nothing may be written. */
+	async function expectConfigRefusal(core: Core, reason: string) {
+		const tasks = join(dir, "backlog", "tasks");
+		const files = async () =>
+			Promise.all((await readdir(tasks)).sort().map(async (name) => [name, await readFile(join(tasks, name), "utf8")]));
+		const before = await files();
+		const error = await core.updateTaskFromInput("TASK-1", { title: "Unchecked" }, false).catch((caught) => caught);
+		expect(error).toBeInstanceOf(TaskSaveRefused);
+		expect(error.message).toContain(reason);
+		expect(await files()).toEqual(before);
+	}
+
+	it("refuses in a new and in a running program when the config file cannot be read or is empty", async () => {
 		await createTasks(1);
 		const path = await configPath();
-		const core = new Core(dir);
-		await core.filesystem.loadConfig();
-		const before = await snapshot();
-		const edit = () => core.updateTaskFromInput("TASK-1", { title: "Unchecked" }, false);
+		const text = await readFile(path, "utf8");
+		const running = new Core(dir);
+		await running.filesystem.loadConfig();
+		const expectBothRefuse = async (reason: string) => {
+			await expectConfigRefusal(running, reason);
+			await expectConfigRefusal(new Core(dir), reason);
+		};
 
 		await chmod(path, 0o000);
-		await expect(edit()).rejects.toThrow(`cannot read ${path}`);
-		await expect(new Core(dir).updateTaskFromInput("TASK-1", { title: "Unchecked" }, false)).rejects.toThrow(
-			`cannot read ${path}`,
-		);
+		await expectBothRefuse(`cannot read ${path}`);
 		await rm(path, { force: true });
-		await expect(edit()).rejects.toThrow("the file is missing");
-		core.filesystem.invalidateConfigCache();
-		await expect(edit()).rejects.toThrow("the file is missing");
-		expect(await snapshot()).toEqual(before);
+		await Bun.write(path, "\n");
+		await expectBothRefuse("the file is empty");
+		await rm(path);
+
+		const locked = join(dir, "locked");
+		await mkdir(locked);
+		await Bun.write(join(locked, "config.yml"), text);
+		await symlink(join(locked, "config.yml"), path);
+		await chmod(locked, 0o000);
+		try {
+			await expectBothRefuse(`cannot read ${path}`);
+		} finally {
+			await chmod(locked, 0o700);
+		}
+		await rm(path);
+		await mkdir(path);
+		await expectBothRefuse(`cannot read ${path}`);
+	});
+
+	it("refuses when a config file is gone that this program read, wrote or received", async () => {
+		await createTasks(1);
+		const path = await configPath();
+		const text = await readFile(path, "utf8");
+		const config = await new Core(dir).filesystem.loadConfig();
+		if (!config) throw new Error("no config");
+		const uses: Array<(core: Core) => unknown> = [
+			(core) => core.filesystem.loadConfig(),
+			(core) => core.filesystem.saveConfig(config),
+			(core) => core.filesystem.publishConfig(config, path, text),
+		];
+		for (const use of uses) {
+			await Bun.write(path, text);
+			const core = new Core(dir);
+			await use(core);
+			await rm(path);
+			await expectConfigRefusal(core, "the file is missing");
+			core.filesystem.invalidateConfigCache();
+			await expectConfigRefusal(core, "the file is missing");
+		}
+	});
+
+	it("shows the page why a draft was not promoted when the config is empty", async () => {
+		await ok("draft", "create", "Sketch");
+		await withServer(async (api) => {
+			await Bun.write(await configPath(), "");
+			const before = await snapshot();
+			const promoted = await api("/api/drafts/DRAFT-1/promote", "POST");
+			expect(promoted.status).toBe(409);
+			expect(((await promoted.json()) as { error: string }).error).toContain("the file is empty");
+			expect(await snapshot()).toEqual(before);
+		});
 	});
 
 	it("refuses when the command is missing, crashes or says nothing", async () => {

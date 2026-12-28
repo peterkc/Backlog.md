@@ -612,6 +612,7 @@ export class FileSystem {
 			}
 			this.applyConfigResolution(resolution);
 		}
+		this.hasLoadedConfig = true;
 		this.cachedConfig = config;
 		this.cachedConfigSnapshot = { path: sourceConfigPath, content };
 		return true;
@@ -3109,7 +3110,8 @@ ${description || `Milestone: ${title}`}`,
 	// Config operations
 	/**
 	 * Uncached reads see the file on disk and leave the config published by the running Core untouched.
-	 * With `required`, a file that cannot be read, or that is missing after an earlier load, is an error instead of null.
+	 * With `required`, a file that is empty or cannot be read is an error instead of null. So is a missing file
+	 * that this instance read or wrote before.
 	 */
 	async loadConfig({ useCache = true, required = false } = {}): Promise<BacklogConfig | null> {
 		// A workspace has a manifest, never a project config. Its records share the normal file operations.
@@ -3121,16 +3123,24 @@ ${description || `Milestone: ${title}`}`,
 		const configPath = this.resolvedConfigPath;
 		let content: string;
 		try {
-			// Check if file exists first to avoid hanging on Windows
-			const file = Bun.file(configPath);
-			if (!(await file.exists())) {
-				if (required && this.hasLoadedConfig) throw new Error("the file is missing");
-				return null;
+			if (required) {
+				// `exists()` also says no when a folder cannot be read, so only ENOENT counts as missing.
+				content = await readFile(configPath, "utf8");
+				if (!content.trim()) throw new Error("the file is empty");
+			} else {
+				// Check if file exists first to avoid hanging on Windows
+				const file = Bun.file(configPath);
+				if (!(await file.exists())) {
+					return null;
+				}
+				content = await file.text();
 			}
-			content = await file.text();
 		} catch (error) {
-			if (required) throw new Error(`Backlog cannot read ${configPath}: ${(error as Error).message}`);
-			return null;
+			const isMissing = (error as NodeJS.ErrnoException).code === "ENOENT";
+			if (!required || (isMissing && !this.hasLoadedConfig)) return null;
+			throw new Error(
+				`Backlog cannot read ${configPath}: ${isMissing ? "the file is missing" : (error as Error).message}`,
+			);
 		}
 
 		// A value Backlog cannot read is reported, not swallowed: callers must not silently
@@ -3168,8 +3178,11 @@ ${description || `Milestone: ${title}`}`,
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 		}
 		const content = serializeConfig(normalizedConfig, original, configPath);
+		// The file can hold a newer check than the caller's config.
+		normalizedConfig.beforeTaskSave = this.parseConfig(content).beforeTaskSave;
 		this.assertBacklogDirectoryBinding();
 		await Bun.write(configPath, content);
+		this.hasLoadedConfig = true;
 		this.cachedConfig = normalizedConfig;
 		this.cachedConfigSnapshot = { path: configPath, content };
 	}
