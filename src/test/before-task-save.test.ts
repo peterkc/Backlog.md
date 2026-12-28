@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { appendFile, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import net from "node:net";
 import { join } from "node:path";
 import { $ } from "bun";
@@ -350,6 +350,52 @@ describe("beforeTaskSave", () => {
 	it("keeps the setting when the config is saved", async () => {
 		await ok("config", "set", "maxColumnWidth", "90");
 		expect((await new Core(dir).filesystem.loadConfig())?.beforeTaskSave).toBe("sh ./check.sh");
+	});
+
+	it("keeps a setting that was added or changed after a program loaded the config", async () => {
+		const path = await configPath();
+		const text = await readFile(path, "utf8");
+		for (const older of [text.replace(/^beforeTaskSave:.*\n/m, ""), text.replace("check.sh", "older.sh")]) {
+			await Bun.write(path, older);
+			const { filesystem } = new Core(dir);
+			const config = await filesystem.loadConfig();
+			if (!config) throw new Error("no config");
+			await setCheck("sh ./check.sh");
+			await filesystem.saveConfig({ ...config, maxColumnWidth: 90 });
+			expect(await new Core(dir).filesystem.loadConfig()).toMatchObject({
+				beforeTaskSave: "sh ./check.sh",
+				maxColumnWidth: 90,
+			});
+		}
+	});
+
+	it("keeps the setting when a missing config file is written again", async () => {
+		const { filesystem } = new Core(dir);
+		const config = await filesystem.loadConfig();
+		if (!config) throw new Error("no config");
+		await rm(await configPath());
+		await filesystem.saveConfig(config);
+		expect((await new Core(dir).filesystem.loadConfig())?.beforeTaskSave).toBe("sh ./check.sh");
+	});
+
+	it("refuses when the config file cannot be read, or is gone in a running program", async () => {
+		await createTasks(1);
+		const path = await configPath();
+		const core = new Core(dir);
+		await core.filesystem.loadConfig();
+		const before = await snapshot();
+		const edit = () => core.updateTaskFromInput("TASK-1", { title: "Unchecked" }, false);
+
+		await chmod(path, 0o000);
+		await expect(edit()).rejects.toThrow(`cannot read ${path}`);
+		await expect(new Core(dir).updateTaskFromInput("TASK-1", { title: "Unchecked" }, false)).rejects.toThrow(
+			`cannot read ${path}`,
+		);
+		await rm(path, { force: true });
+		await expect(edit()).rejects.toThrow("the file is missing");
+		core.filesystem.invalidateConfigCache();
+		await expect(edit()).rejects.toThrow("the file is missing");
+		expect(await snapshot()).toEqual(before);
 	});
 
 	it("refuses when the command is missing, crashes or says nothing", async () => {

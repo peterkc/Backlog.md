@@ -58,7 +58,8 @@ function toRecord(content: string) {
 
 async function readSetting(fs: FileSystem) {
 	// Read the file each time, so a running server applies a setting that was just added.
-	const config = await fs.loadConfig({ useCache: false });
+	// Without the file, nobody knows if the project has a check, so the save is refused.
+	const config = await fs.loadConfig({ useCache: false, required: true });
 	const command = config?.beforeTaskSave?.trim();
 	return command ? { command, project: config?.projectName || fs.rootDir } : null;
 }

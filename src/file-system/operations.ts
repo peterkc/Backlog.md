@@ -458,6 +458,7 @@ export class FileSystem {
 	private readonly gitCheckouts = new Map<string, GitCheckout>();
 	private cachedConfig: BacklogConfig | null = null;
 	private cachedConfigSnapshot: { path: string; content: string } | null = null;
+	private hasLoadedConfig = false;
 	private readonly parsedTaskFiles = new Map<string, ParsedTaskFile>();
 	private taskParseCacheEpoch = 0;
 	private taskFileReadGeneration = 0;
@@ -3106,8 +3107,11 @@ ${description || `Milestone: ${title}`}`,
 	}
 
 	// Config operations
-	/** Uncached reads see the file on disk and leave the config published by the running Core untouched. */
-	async loadConfig({ useCache = true }: { useCache?: boolean } = {}): Promise<BacklogConfig | null> {
+	/**
+	 * Uncached reads see the file on disk and leave the config published by the running Core untouched.
+	 * With `required`, a file that cannot be read, or that is missing after an earlier load, is an error instead of null.
+	 */
+	async loadConfig({ useCache = true, required = false } = {}): Promise<BacklogConfig | null> {
 		// A workspace has a manifest, never a project config. Its records share the normal file operations.
 		if (this.workspaceRecords) return this.workspaceRecords.config;
 		if (useCache && this.cachedConfig !== null) {
@@ -3120,10 +3124,12 @@ ${description || `Milestone: ${title}`}`,
 			// Check if file exists first to avoid hanging on Windows
 			const file = Bun.file(configPath);
 			if (!(await file.exists())) {
+				if (required && this.hasLoadedConfig) throw new Error("the file is missing");
 				return null;
 			}
 			content = await file.text();
-		} catch (_error) {
+		} catch (error) {
+			if (required) throw new Error(`Backlog cannot read ${configPath}: ${(error as Error).message}`);
 			return null;
 		}
 
@@ -3134,6 +3140,7 @@ ${description || `Milestone: ${title}`}`,
 			const resolution = resolveBacklogDirectoryFromRootConfig(this.projectRoot, config.backlogDirectory);
 			this.assertBacklogDirectoryBinding(resolution.backlogPath ?? join(this.projectRoot, DEFAULT_DIRECTORIES.BACKLOG));
 		}
+		this.hasLoadedConfig = true;
 		if (useCache) {
 			this.cachedConfig = config;
 			this.cachedConfigSnapshot = { path: configPath, content };
