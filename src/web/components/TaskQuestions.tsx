@@ -98,7 +98,10 @@ export default function TaskQuestions({ task, canWrite, onSave, onPromoted, date
 						className={`min-w-0 space-y-2 rounded-[8px] border border-line px-4 py-3 focus-ring ${!question.answer ? "border-l-[3px] border-l-you" : ""}`}>
 						<div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
 							<span className={`font-mono text-xs ${question.answer ? "text-ink-3" : "text-you"}`}>Q{question.index} · {question.answer ? t("taskDetails.statusAnswered") : t("taskDetails.statusOpen")}</span>
-							<span className="min-w-0 whitespace-pre-wrap wrap-anywhere text-sm font-semibold text-ink">{question.body}</span>
+						</div>
+						{/* The first paragraph is the question itself. Agents write plain line breaks, which Markdown alone would join. */}
+						<div className="task-markdown wrap-anywhere text-sm text-ink [&_.wmde-markdown]:bg-transparent! [&_p]:whitespace-pre-line [&_.wmde-markdown-color>p:first-child]:font-semibold" data-color-mode={theme}>
+							<MermaidMarkdown source={question.body} theme={theme} />
 						</div>
 						<Byline label={t("taskDetails.asked")} entry={question} dateFormat={dateFormat} />
 						{question.answer ? (
