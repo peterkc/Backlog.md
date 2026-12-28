@@ -88,7 +88,7 @@ async function setupOverviewServerFixture(): Promise<void> {
 	);
 	await core.updateTaskFromInput(
 		active.task.id,
-		{ askQuestion: { body: "Which fallback region should be primary?" } },
+		{ askQuestion: { body: "Which fallback region should be primary?\n\n**Why:** the main region is full." } },
 		false,
 	);
 
@@ -299,6 +299,8 @@ it("serves standalone /api/overview, navigates to Overview on BrandMark click, t
 			(container.textContent ?? "").includes("Which fallback region should be primary?"),
 		"Overview homescreen to render",
 	);
+	// The row shows the question itself, not the Markdown that explains it.
+	expect(container.textContent).not.toContain("**Why:**");
 
 	// Sidebar Overview link is active and shows the same count as the heading.
 	const sidebarOverview = [...container.querySelectorAll<HTMLAnchorElement>('nav a[href="/"]')][0];

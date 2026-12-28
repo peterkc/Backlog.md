@@ -6,6 +6,7 @@ import { useBrowserAccess } from "../contexts/BrowserAccessContext";
 import { useI18n } from "../contexts/I18nContext";
 import { APP_PAGES, localizedAppPage } from "../lib/app-pages";
 import { readRememberedTaskLayout, TASK_LAYOUT_PATHS } from "../lib/task-view";
+import { questionLead } from "../../utils/task-questions.ts";
 import { createRecordUrlPath } from "../utils/urlHelpers";
 import CleanupModal from "./CleanupModal";
 import DecisionReviewDrawer from "./DecisionReviewDrawer";
@@ -64,7 +65,7 @@ function ProjectWaitingSection({
 					</span>
 				}
 				id={task.id}
-				title={question.body}
+				title={questionLead(question.body)}
 				more={more}
 				attribution={task.title}
 				dateLabel={t("overview.asked")}

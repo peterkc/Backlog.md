@@ -14,6 +14,7 @@ import { APP_PAGES } from "../lib/app-pages";
 import { readRememberedTaskLayout, TASK_LAYOUT_PATHS } from "../lib/task-view";
 import { projectPageBase } from "../lib/workspace";
 import type { WorkspaceProjectView } from "../lib/workspace-overview";
+import { questionLead } from "../../utils/task-questions.ts";
 import { createRecordUrlPath } from "../utils/urlHelpers";
 import DecisionReviewDrawer from "./DecisionReviewDrawer";
 import DomainRollupCard from "./DomainRollupCard";
@@ -128,7 +129,7 @@ function buildWaitingRowsForProject(
 					</span>
 				}
 				id={task.id}
-				title={question.body}
+				title={questionLead(question.body)}
 				more={more}
 				attribution={attribution}
 				projectId={project.id}

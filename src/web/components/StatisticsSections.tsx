@@ -20,6 +20,7 @@ import {
 } from "../../core/statistics-portfolio";
 import type { Task } from "../../types";
 import { formatPriorityLabel } from "../../utils/priority-config";
+import { questionLead } from "../../utils/task-questions.ts";
 import { useAddressBarLocation } from "../contexts/AddressBarLocationContext";
 import { useI18n } from "../contexts/I18nContext";
 import { taskLinkTarget } from "../lib/task-links";
@@ -673,7 +674,7 @@ export function BottlenecksTabView({
 													questionIndex={q.questionIndex}
 													className="truncate text-ink hover:underline focus-ring"
 												>
-													{q.questionBody}
+													{questionLead(q.questionBody)}
 												</TaskLink>
 											</span>
 											<span className="shrink-0 font-mono text-xs text-ink-3">

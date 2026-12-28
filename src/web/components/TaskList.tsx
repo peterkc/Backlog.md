@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import type { Task, TaskRecordState } from "../../types";
 import { sectionTasks, sortTasks } from "../../utils/task-sorting.ts";
-import { newestOpenQuestion } from "../../utils/task-questions.ts";
+import { newestOpenQuestion, questionLead } from "../../utils/task-questions.ts";
 import { findTopLevelTasks } from "../../utils/task-subtasks.ts";
 import { getTerminalStatus } from "../../utils/terminal-status.ts";
 import { useI18n } from "../contexts/I18nContext";
@@ -356,7 +356,7 @@ function NewestOpenQuestion({ task }: { task: Task }) {
 	return (
 		<p title={question.body} className="mt-1 flex min-w-0 gap-1.5 text-xs leading-4 text-ink-2">
 			<span className="truncate">
-				<span className="font-mono">Q{question.index}</span> {question.body}
+				<span className="font-mono">Q{question.index}</span> {questionLead(question.body)}
 			</span>
 			{more > 0 && (
 				<>

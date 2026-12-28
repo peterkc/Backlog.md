@@ -54,8 +54,9 @@ describe("TaskQuestions", () => {
 			expect(body.querySelector("a[href='https://example.com/disk']")?.textContent).toBe("full");
 			expect(body.querySelectorAll("ol > li")).toHaveLength(2);
 			expect(body.textContent).toContain("ev-512 <staging>");
-			// CSS shows the line break, so it must still be in the text.
+			// The browser shows a single line break only while it is in the text and this rule applies.
 			expect(body.textContent).toContain("full.\nWORK:");
+			expect(body.classList.contains("[&_p]:whitespace-pre-line")).toBe(true);
 		});
 	}
 });

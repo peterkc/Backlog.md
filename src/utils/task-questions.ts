@@ -21,6 +21,11 @@ export function newestOpenQuestion(
 	return question && { question, more: older.length };
 }
 
+/** The first paragraph of a question, for lists that show it as one line of plain text. */
+export function questionLead(body: string): string {
+	return body.trim().split(/\n\s*\n/, 1)[0] ?? "";
+}
+
 /** A task needs feedback until its last open question receives an answer. */
 export function needsFeedback(task: Pick<Task, "questions" | "rowSummary">): boolean {
 	return Boolean(newestOpenQuestion(task));
