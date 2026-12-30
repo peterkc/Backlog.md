@@ -100,7 +100,9 @@ export default function TaskQuestions({ task, canWrite, onSave, onPromoted, date
 						<div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
 							<span className={`font-mono text-xs ${isOpen ? "text-you" : "text-ink-3"}`}>Q{question.index} · {isOpen ? t("taskDetails.statusOpen") : t("taskDetails.statusAnswered")}</span>
 						</div>
-						<div className="task-markdown [&_.wmde-markdown]:bg-transparent!" data-color-mode={theme}>
+						{/* Agents write plain line breaks, which Markdown alone would join. A list item that holds blocks
+						    has line breaks between them in the HTML, so only its paragraphs keep theirs. */}
+						<div className="task-markdown [&_.wmde-markdown]:bg-transparent! [&_:is(p,li:not(:has(>:is(p,ul,ol))))]:whitespace-pre-line" data-color-mode={theme}>
 							<MermaidMarkdown source={question.body} theme={theme} />
 						</div>
 						<Byline label={t("taskDetails.asked")} entry={question} dateFormat={dateFormat} />
